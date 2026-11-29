@@ -178,8 +178,8 @@ impl Renderer {
 
         let metadata = krilla::metadata::Metadata::new()
             .title(title.unwrap_or_else(|| "todo".to_string())) // FIXME: add metadata to the AST and pass it through to the layout
-            .description(subtitle.unwrap_or_else(|| "todo".to_string()))
-            .authors(vec!["todo".to_string()])
+            .description(subtitle.unwrap_or_else(|| "Erik Scholtz's resume".to_string()))
+            .authors(vec!["Erik Scholtz".to_string()])
             .creator("Pyrus".to_string())
             .producer("Pyrus".to_string());
         document.set_metadata(metadata);

@@ -1,8 +1,8 @@
 document {
     type: A4
     margin: 4
-    top: 30
-    bottom: 30
+    top: 20
+    bottom: 20
     left: 32
     right: 32
 }
@@ -21,6 +21,7 @@ elem skills {
     languages,
     systems,
     tools,
+    clearance,
 }
 
 elem project {
@@ -70,10 +71,12 @@ layout skills {
     languages
     systems
     tools
+    clearance
 
     languages: sm
     systems: sm
     tools: sm
+    clearance: sm
 }
 
 layout project {
@@ -118,7 +121,7 @@ layout colophon {
 
 @header {
     name: **Erik Scholtz**
-    tagline: Systems engineer building compilers, firmware and developer tools
+    tagline: Systems and tooling developer working on compilers, linkers and firmware.
     contact: [erikscholtz23@gmail.com](mailto:erikscholtz23@gmail.com) | [linkedin.com/in/erikscholtz](https://linkedin.com/in/erikscholtz) | [github.com/erscholtz](https://github.com/erscholtz)
 }
 
@@ -128,11 +131,11 @@ layout colophon {
 
 @entry {
     company: Deloitte · Toronto, ON
-    role: **Infrastructure Engineer**
+    role: **Software Engineer**
     date: *September 2025 – Present*
 
-    - Building an LLM agent tool to map client data onto existing apps: normalizes JSON, XLSX and SQLite sources into intermediate JSON schemas, proposes candidate mappings with casting options, and verifies them through a decision model, schema dry runs and synthetic data before human review.
-    - Applied constraint-solving techniques to CI resource scheduling, reducing queue times by 20% under shared compute constraints.
+    - Building a Python developer tool that uses LLMs to map client data onto existing apps: normalizes JSON, XLSX and SQLite sources into intermediate schemas, proposes mappings with casting options, and verifies them with a decision model, schema dry runs and synthetic data before human-in-the-loop review and override.
+    - Cut runtime by 18% (about 5 minutes) by caching context and completed work, and routing smaller, less ambiguous tasks to TypeSafe's faster Jev decision model.
 }
 
 @entry {
@@ -157,22 +160,31 @@ layout colophon {
 }
 
 @project {
-    title: **pyrus: Typesetting language and compiler**
-    stack: `Rust · Pratt Parsing · HIR · Text Shaping · PDF`
-    link: [github](https://github.com/erscholtz/pyrus)
-
-    - Built a compiler from lexer to parser, HIR, layout and PDF output, with shaping through harfrust and PDF generation through krilla. It compiled this page.
-    - Implemented a recursive descent parser with Pratt-style operator precedence and string interpolation.
-}
-
-@project {
     title: **wild: Open-source contributions to a Rust ELF linker**
     stack: `Rust · ELF · RISC-V · Linker Relaxation`
     link: [github](https://github.com/wild-linker/wild)
 
-    - Fixed RISC-V `__global_pointer$` resolving to different addresses in the symbol table and in relocations by computing it once during layout, keeping static, PIE and shared outputs consistent.
-    - Placed `__global_pointer$` at `.sdata + 0x800` to match LLD's default script, adding `.sdata`/`.sbss` output sections across all ELF targets, as groundwork for RISC-V global pointer relaxation.
+    - Fixed RISC-V `__global_pointer$` resolving to different addresses in the symbol table and in relocations by computing it once during layout, keeping static, PIE and shared outputs consistent. (Merged upstream: [#3027](https://github.com/wild-linker/wild/pull/3027))
+    - Placed `__global_pointer$` at `.sdata + 0x800` to match LLD's default script, adding `.sdata`/`.sbss` output sections across all ELF targets, as groundwork for RISC-V global pointer relaxation. (Merged upstream: [#3036](https://github.com/wild-linker/wild/pull/3036))
 }
+
+@project {
+    title: **pyrus: Typesetting language and compiler**
+    stack: `Rust · Pratt Parsing · HIR · Text Shaping · PDF`
+    link: [github](https://github.com/erscholtz/pyrus)
+
+    - Built a compiler with hand-written lexer, parser, HIR lowering, layout engine and renderer, with shaping through harfrust and PDF generation through  krilla.
+    -  Compiles a one-page document to PDF in ~9 ms, excluding font loading.
+}
+
+@project {
+    title: **RISC-V Bare-Metal Boot Firmware**
+    stack: `C · RISC-V assembly · clang · QEMU · GDB`
+    link: [github](https://github.com/erscholtz/riscv-boot)
+    
+    - Wrote RV64 boot firmware from scratch with no OpenSBI or libc. It handles hart parking, stack and BSS setup, and drops from M-mode to S-mode via mret, passing the hart ID and device-tree pointer. 
+    - Built an M-mode trap handler that saves full register context on a dedicated stack, decodes mcause/mepc/mtval, and delegates exceptions and interrupts to S-mode, with PMP memory protection on the firmware image. 
+} 
 
 @project {
     title: **harnessd: Autocomplete daemon**
@@ -189,7 +201,7 @@ layout colophon {
     stack: `C · EDK-II · QEMU · UEFI Secure Boot`
     link: [github](https://github.com/erscholtz/uefi-cve-replication)
 
-    - Replicated `CVE-2022-21894` (Baton Drop) in QEMU to analyze the Secure Boot bypass.
+    - Worked with peers to replicate CVE-2022-21894 (Baton Drop) in QEMU and analyze the Secure Boot bypass.
     - Proposed an EDK-II proof-of-concept patch using a monotonic counter with EFI signing timestamps to prevent rollback attacks.
 }
 
@@ -198,9 +210,10 @@ layout colophon {
 }
 
 @skills {
-    languages: **Languages:** `Rust, C, Python`
+    languages: **Languages:** `Rust, C, C++, Python`
     systems: **Systems:** `ELF, RISC-V, UEFI/EDK-II, QEMU, IPC, JSON-RPC, SQLite`
     tools: **Tools:** `Cargo, Make, KBuild, Git`
+    clearance: **Clearance:** Canadian Secret (Level II) 
 }
 
 @separator {
