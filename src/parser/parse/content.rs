@@ -54,13 +54,16 @@ impl ContentBlock {
 impl Parse for InlineText {
     fn parse(parser: &mut Parser) -> Result<Self, Diagnostic> {
         let mut parts = Vec::new();
+        let mut raw = String::new();
         while !matches!(
             parser.peek()?.kind,
             TokenKind::Newline | TokenKind::RightBrace | TokenKind::Eof
         ) {
-            parts.push(Inline::parse(parser)?);
+            let part = Inline::parse(parser)?;
+            raw += &part.to_string();
+            parts.push(part);
         }
-        return Ok(InlineText { parts });
+        return Ok(InlineText { parts, raw });
     }
 }
 

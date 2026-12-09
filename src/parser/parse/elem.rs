@@ -220,6 +220,7 @@ mod tests {
                 parts: vec![crate::ast::Inline::Text(
                     "Built a compiler in Rust. ".to_string()
                 )],
+                raw: "Built a compiler in Rust. ".to_string()
             })]
         );
     }
