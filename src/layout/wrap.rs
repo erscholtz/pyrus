@@ -205,7 +205,7 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
                 let (text, run) = paragraph_runs[first.run];
                 row.push(wrapped_fragment(
                     text,
-                    run,
+                    &run,
                     first.range.start..clusters[end_index - 1].range.end,
                     font_size,
                 ));

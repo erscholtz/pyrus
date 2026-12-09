@@ -26,7 +26,7 @@ pub enum LayoutRow {
         left_alignment: LayoutAlignment,
         right_alignment: LayoutAlignment,
     },
-    Seperator,
+    Separator,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

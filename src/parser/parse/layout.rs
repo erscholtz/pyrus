@@ -52,7 +52,7 @@ impl LayoutDecl {
                 for _ in 0..3 {
                     parser.consume(TokenKind::Dash)?;
                 }
-                rows.push(LayoutRow::Seperator)
+                rows.push(LayoutRow::Separator)
             } else {
                 return Err(Diagnostic {
                     severity: Severity::Error,
