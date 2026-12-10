@@ -1,23 +1,20 @@
-use std::{collections::HashMap, ops::Range};
-
-use crate::{ast::LayoutRow, hir::hir_passes::collect_invokes::TextStyle};
+/// Space above an invoke that doesn't start a section, in points.
+pub const ENTRY_GAP: f32 = 3.0;
+/// Space above an invoke whose layout has a `---` rule, in points.
+pub const SECTION_GAP: f32 = 6.0;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct HIR {
+pub struct Hir {
     pub file: String,
     pub config: Config,
-    pub decls: HashMap<String, Elem>,
-    pub layout: HashMap<String, Layout>,
     pub invokes: Vec<Invoke>,
 }
 
-impl HIR {
+impl Hir {
     pub fn new(file: &str) -> Self {
         Self {
             file: file.to_string(),
             config: Config::default(),
-            decls: HashMap::new(),
-            layout: HashMap::new(),
             invokes: Vec::new(),
         }
     }
@@ -81,9 +78,51 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Elem {
-    pub elements: Vec<String>,
+#[derive(Debug, Clone, PartialEq)]
+pub struct Invoke {
+    pub name: String,
+    pub before: f32,
+    pub after: f32,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    Cells(Vec<Cell>),
+    Rule, // ---
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    pub alignment: Align,
+    pub paragraphs: Vec<Paragraph>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paragraph {
+    pub bulleted: bool,
+    pub content: String,
+    pub spans: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub style: Style,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    pub font: Font,
+    pub size: Sizing,
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,29 +133,10 @@ pub enum Sizing {
     Xl,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Layout {
-    pub layouts: Vec<LayoutRow>,
-    pub sizing: HashMap<String, Sizing>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TextType {
-    Text(String),
-    Bold(String),
-    Italic(String),
-    Nerd(String),
-    Link { label: String, href: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextOp {
-    pub content: Vec<TextType>,
-    pub style: TextStyle,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Invoke {
-    pub name: String,
-    pub elements: HashMap<String, Vec<TextOp>>, // NOTE vec because of bullet lists
+#[derive(Debug, Clone, PartialEq)]
+pub enum Font {
+    Serif,
+    Bold,
+    Italic,
+    Nerd,
 }

@@ -1,32 +1,33 @@
 pub mod hir_passes;
 pub mod hir_types;
-pub mod hir_util;
 
 use crate::ast::Ast;
 use crate::diagnostic::Diagnostic;
-use crate::hir::hir_passes::PassManager;
-use crate::hir::hir_passes::collect_config::CollectConfig;
-use crate::hir::hir_passes::collect_decls::CollectDecls;
-use crate::hir::hir_passes::collect_invokes::CollectInvokes;
-use crate::hir::hir_passes::collect_layouts::CollectLayouts;
-use crate::hir::hir_types::HIR;
+use crate::hir::hir_passes::collect_config::collect_config;
+use crate::hir::hir_passes::collect_decls::collect_decls;
+use crate::hir::hir_passes::collect_invokes::collect_invokes;
+use crate::hir::hir_passes::collect_layouts::collect_layouts;
+use crate::hir::hir_types::Hir;
 
-pub fn lower(ast: &Ast) -> Result<HIR, Vec<Diagnostic>> {
-    let mut hir = HIR::new(&ast.file);
+pub fn lower(ast: &Ast) -> Result<Hir, Vec<Diagnostic>> {
+    let mut hir = Hir::new(&ast.file);
+    let mut errors = Vec::new();
 
-    let result = PassManager::default()
-        .continue_on_error()
-        .run::<CollectConfig>(&mut hir, ast)
-        .run::<CollectDecls>(&mut hir, ast) // global variables
-        .run::<CollectLayouts>(&mut hir, ast) // function declarations
-        .run::<CollectInvokes>(&mut hir, ast) // document elements
-        // .run::<ValidationPass>(&mut hir, ast) // validation checks
-        // .run::<DeadCodeElim>(&mut hir, ast) // Dead code removal
-        .finished();
-
-    if let Err(errors) = result {
-        Err(errors.into_iter().map(|e| e.into()).collect()) // crazy conversion
-    } else {
-        Ok(hir)
+    if let Err(e) = collect_config(&mut hir, ast) {
+        errors.extend(e);
     }
+    let decls = collect_decls(ast).unwrap_or_else(|e| {
+        errors.extend(e);
+        Default::default()
+    });
+    let layouts = collect_layouts(ast).unwrap_or_else(|e| {
+        errors.extend(e);
+        Default::default()
+    });
+    match collect_invokes(ast, &decls, &layouts) {
+        Ok(invokes) => hir.invokes = invokes,
+        Err(e) => errors.extend(e),
+    }
+
+    if errors.is_empty() { Ok(hir) } else { Err(errors) }
 }

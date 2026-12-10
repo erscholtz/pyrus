@@ -4,9 +4,7 @@ use std::fs;
 
 use pyrus::ast::Ast;
 use pyrus::hir::lower;
-use pyrus::layout::layout;
 use pyrus::parser::Parser;
-use pyrus::render::Renderer;
 
 fn main() {
     let start_time = std::time::Instant::now();
@@ -40,16 +38,16 @@ fn main() {
         }
     };
     let lower_time = std::time::Instant::now() - start_time - read_time - parse_time;
-    let layout = match layout(&hir) {
-        Ok(layout) => layout,
-        Err(err) => {
-            eprintln!("{:?}", err);
-            return;
-        }
-    };
+    // let layout = match layout(&hir) {
+    //     Ok(layout) => layout,
+    //     Err(err) => {
+    //         eprintln!("{:?}", err);
+    //         return;
+    //     }
+    // };
     let layout_time = std::time::Instant::now() - start_time - read_time - parse_time - lower_time;
 
-    Renderer::render_pdf(&layout, "test.pdf");
+    // Renderer::render_pdf(&layout, "test.pdf");
     let render_time =
         std::time::Instant::now() - start_time - read_time - parse_time - lower_time - layout_time;
 
