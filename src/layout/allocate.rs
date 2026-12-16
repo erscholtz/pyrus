@@ -1,15 +1,11 @@
-use std::collections::HashMap;
 use std::fmt::Display;
 
-use crate::ast::LayoutAlignment;
-use crate::ast::LayoutRow;
 use crate::diagnostic::Diagnostic;
+use crate::hir::hir_types::Align;
 use crate::hir::hir_types::Invoke;
-use crate::hir::hir_types::Layout;
-use crate::hir::hir_types::Sizing;
-use crate::hir::hir_types::TextOp;
-use crate::layout::ENTRY_GAP;
-use crate::layout::SECTION_GAP;
+use crate::hir::hir_types::Row;
+use crate::hir::hir_types::Cell;
+use crate::hir::hir_types::Paragraph;
 use crate::layout::inscribe::GlyphRun;
 
 #[derive(Debug, Clone)]
@@ -22,8 +18,7 @@ pub enum Alignment {
 #[derive(Debug)]
 pub struct AllocatedField {
     pub glyph_run: Vec<GlyphRun>,
-    pub content: Vec<TextOp>,
-    pub size: Sizing,
+    pub content: Vec<Paragraph>,
     pub alignment: Alignment,
 }
 
@@ -58,78 +53,65 @@ impl Display for ContentRow {
     }
 }
 
+/// Where a content row came from: which invoke, and which of its rows. The
+/// renderer uses this to rebuild the document's logical structure (sections,
+/// entries) for PDF tagging and the outline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowOrigin {
+    pub invoke: usize,
+    pub row: usize,
+}
+
+/// Returns the content rows plus, in parallel, each row's origin. Gaps have no
+/// origin.
 pub fn allocate(
     invokes: &Vec<Invoke>,
-    layouts: &HashMap<String, Layout>,
-) -> Result<Vec<ContentRow>, Diagnostic> {
+) -> Result<(Vec<ContentRow>, Vec<Option<RowOrigin>>), Diagnostic> {
     let mut content_rows = Vec::new();
+    let mut origins = Vec::new();
     for (index, invoke) in invokes.iter().enumerate() {
-        let layout = layouts.get(&invoke.name.clone()).unwrap();
         if index > 0 {
-            let starts_section = layout
-                .layouts
-                .iter()
-                .any(|row| matches!(row, LayoutRow::Seperator));
-            content_rows.push(ContentRow::Gap(if starts_section {
-                SECTION_GAP
-            } else {
-                ENTRY_GAP
-            }));
+            content_rows.push(ContentRow::Gap(invoke.before));
+            origins.push(None);
         }
-        for layout_row in &layout.layouts {
-            match layout_row {
-                LayoutRow::Single { field, alignment } => {
-                    let elem = &invoke.elements.get(&field.text).unwrap();
-                    let size = layout.sizing.get(&field.text).unwrap();
-                    let allocated_field = AllocatedField {
-                        glyph_run: Vec::new(),
-                        content: elem.iter().map(|op| op.clone()).collect(),
-                        size: size.clone(),
-                        alignment: convert_layout(alignment),
-                    };
-                    content_rows.push(ContentRow::Single(allocated_field));
-                }
-                LayoutRow::Split {
-                    left,
-                    right,
-                    left_alignment,
-                    right_alignment,
-                } => {
-                    let l_elem = &invoke.elements.get(&left.text).unwrap();
-                    let l_size = layout.sizing.get(&left.text).unwrap();
-                    let l_line = AllocatedField {
-                        glyph_run: Vec::new(),
-                        content: l_elem.iter().map(|op| op.clone()).collect(),
-                        size: l_size.clone(),
-                        alignment: convert_layout(left_alignment),
-                    };
-                    let r_elem = &invoke.elements.get(&right.text).unwrap();
-                    let r_size = layout.sizing.get(&right.text).unwrap();
-                    let r_line = AllocatedField {
-                        glyph_run: Vec::new(),
-                        content: r_elem.iter().map(|op| op.clone()).collect(),
-                        size: r_size.clone(),
-                        alignment: convert_layout(right_alignment),
-                    };
-                    content_rows.push(ContentRow::Split {
-                        left: l_line,
-                        right: r_line,
-                    });
-                }
-                LayoutRow::Seperator => {
-                    content_rows.push(ContentRow::Seperator);
-                }
+        for (row_index, row) in invoke.rows.iter().enumerate() {
+            origins.push(Some(RowOrigin {
+                invoke: index,
+                row: row_index,
+            }));
+            match row {
+                Row::Cells(cells) => match cells.as_slice() {
+                    [cell] => content_rows.push(ContentRow::Single(field(cell))),
+                    [left, right] => content_rows.push(ContentRow::Split {
+                        left: field(left),
+                        right: field(right),
+                    }),
+                    _ => unreachable!("lowering only produces rows of 1 or 2 cells"),
+                },
+                Row::Rule => content_rows.push(ContentRow::Seperator),
             }
+        }
+        if invoke.after > 0.0 {
+            content_rows.push(ContentRow::Gap(invoke.after));
+            origins.push(None);
         }
     }
 
-    Ok(content_rows)
+    Ok((content_rows, origins))
 }
 
-fn convert_layout(alignment: &LayoutAlignment) -> Alignment {
+fn field(cell: &Cell) -> AllocatedField {
+    AllocatedField {
+        glyph_run: Vec::new(),
+        content: cell.paragraphs.clone(),
+        alignment: convert_layout(&cell.alignment),
+    }
+}
+
+fn convert_layout(alignment: &Align) -> Alignment {
     match alignment {
-        LayoutAlignment::Left => Alignment::Left,
-        LayoutAlignment::Right => Alignment::Right,
-        LayoutAlignment::Centre => Alignment::Center,
+        Align::Left => Alignment::Left,
+        Align::Right => Alignment::Right,
+        Align::Centre => Alignment::Center,
     }
 }

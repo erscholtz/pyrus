@@ -4,8 +4,9 @@ use std::ops::Range;
 use krilla::text::GlyphId;
 use krilla::text::KrillaGlyph;
 
-use crate::hir::hir_passes::collect_invokes::TextStyle;
-use crate::hir::hir_types::TextType;
+use crate::hir::hir_types::Paragraph as HirParagraph;
+use crate::hir::hir_types::Sizing;
+use crate::hir::hir_types::Span;
 use crate::layout::BULLET_INDENT;
 use crate::layout::Line;
 use crate::layout::Paragraph;
@@ -15,25 +16,26 @@ use crate::layout::font_size;
 use crate::layout::inscribe;
 use crate::layout::line_height;
 
-pub fn text_content(text: &TextType) -> &str {
-    match text {
-        TextType::Text(s) | TextType::Bold(s) | TextType::Italic(s) | TextType::Nerd(s) => s,
-        TextType::Link { label, .. } => label,
+pub fn text_content(span: &Span) -> &str {
+    &span.text
+}
+
+fn slice_text(span: &Span, range: Range<usize>) -> Span {
+    Span {
+        text: span.text[range].to_string(),
+        style: span.style.clone(),
     }
 }
 
-fn slice_text(text: &TextType, range: Range<usize>) -> TextType {
-    let content = text_content(text)[range].to_string();
-    match text {
-        TextType::Text(_) => TextType::Text(content),
-        TextType::Bold(_) => TextType::Bold(content),
-        TextType::Italic(_) => TextType::Italic(content),
-        TextType::Nerd(_) => TextType::Nerd(content),
-        TextType::Link { href, .. } => TextType::Link {
-            label: content,
-            href: href.clone(),
-        },
-    }
+/// Every span of a paragraph is lowered with its field's size, so the first
+/// span speaks for the whole paragraph. Empty paragraphs fall back to the
+/// lowering default.
+fn paragraph_size(paragraph: &HirParagraph) -> Sizing {
+    paragraph
+        .spans
+        .first()
+        .map(|span| span.style.size.clone())
+        .unwrap_or(Sizing::Sm)
 }
 
 struct Cluster {
@@ -83,7 +85,7 @@ fn run_clusters(
 }
 
 fn wrapped_fragment(
-    text: &TextType,
+    text: &Span,
     run: &inscribe::GlyphRun,
     range: Range<usize>,
     font_size: f32,
@@ -132,11 +134,12 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
     // Buffers are flattened across ALL TextOps, not indexed per paragraph.
     let mut runs = field.glyph_run.iter();
     for item in &field.content {
-        let font_size = font_size(&field.size);
-        let font_spacing = line_height(&field.size);
+        let size = paragraph_size(item);
+        let font_size = font_size(&size);
+        let font_spacing = line_height(&size);
 
         let paragraph_runs: Vec<_> = item
-            .content
+            .spans
             .iter()
             .map(|text| {
                 (
@@ -152,9 +155,10 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
                 run_clusters(index, text_content(text), run, font_size)
             })
             .collect();
-        let mut row_style = match item.style {
-            TextStyle::Paragraph => RowStyle::None,
-            TextStyle::BulletList => RowStyle::BulletRow,
+        let mut row_style = if item.bulleted {
+            RowStyle::BulletRow
+        } else {
+            RowStyle::None
         };
         // FIXME ?? strange looking code I dont like it
         let available = (split
@@ -227,7 +231,7 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
                 lines: row,
                 row_style: row_style.clone(),
                 alignment: field.alignment.clone(),
-                size: field.size.clone(),
+                size: size.clone(),
                 height, // TODO: n_lines * (line_height + spacing)
                 width,  // TODO: max(row.iter.width)
             });
@@ -260,14 +264,14 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
 }
 
 pub(super) fn field_width(field: &AllocatedField) -> f32 {
-    let font_size = font_size(&field.size);
     let mut runs = field.glyph_run.iter();
     let mut width = 0.0;
 
     // FIXME: see if this can be one loop, have a feeling it can somehow
     for text_op in &field.content {
+        let font_size = font_size(&paragraph_size(text_op));
         let mut run_width = 0.0;
-        for _ in &text_op.content {
+        for _ in &text_op.spans {
             let run = runs.next().expect("text must have a matching glyph run");
             run_width += run
                 .buffer
@@ -277,7 +281,7 @@ pub(super) fn field_width(field: &AllocatedField) -> f32 {
                 .sum::<f32>();
         }
         width += run_width;
-        if text_op.style == TextStyle::BulletList {
+        if text_op.bulleted {
             width += BULLET_INDENT;
         }
     }
@@ -288,15 +292,16 @@ pub(super) fn field_width(field: &AllocatedField) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir::hir_types::{Sizing, TextOp};
+    use crate::hir::hir_types::{Font, Style};
     use crate::layout::allocate::{Alignment, ContentRow};
 
-    fn shaped_field(content: Vec<TextOp>) -> AllocatedField {
+    const SIZE: Sizing = Sizing::Sm;
+
+    fn shaped_field(content: Vec<HirParagraph>) -> AllocatedField {
         let mut rows = vec![ContentRow::Single(AllocatedField {
             content,
             glyph_run: Vec::new(),
             alignment: Alignment::Left,
-            size: Sizing::Sm,
         })];
         inscribe::inscribe(&mut rows).unwrap();
         match rows.pop().unwrap() {
@@ -305,10 +310,26 @@ mod tests {
         }
     }
 
-    fn paragraph(content: Vec<TextType>) -> TextOp {
-        TextOp {
-            content,
-            style: TextStyle::Paragraph,
+    fn span(text: &str, font: Font) -> Span {
+        Span {
+            text: text.into(),
+            style: Style {
+                font,
+                size: SIZE,
+                link: None,
+            },
+        }
+    }
+
+    fn text(s: &str) -> Span {
+        span(s, Font::Serif)
+    }
+
+    fn paragraph(spans: Vec<Span>) -> HirParagraph {
+        HirParagraph {
+            bulleted: false,
+            content: spans.iter().map(|s| s.text.as_str()).collect(),
+            spans,
         }
     }
 
@@ -327,16 +348,16 @@ mod tests {
     fn wrapping_uses_the_correct_run_across_paragraphs_and_duplicates() {
         let field = shaped_field(vec![
             paragraph(vec![
-                TextType::Text("iiii".into()),
-                TextType::Text("iiii".into()),
+                text("iiii"),
+                text("iiii"),
             ]),
-            paragraph(vec![TextType::Bold("WWWW".into())]),
+            paragraph(vec![span("WWWW", Font::Bold)]),
         ]);
         let lines = wrap_lines(&field, 1000.0);
         assert_eq!(lines.len(), 2);
         assert_eq!(line_text(&lines[0]), "iiiiiiii");
         assert_eq!(line_text(&lines[1]), "WWWW");
-        let font_size = font_size(&field.size);
+        let font_size = font_size(&SIZE);
         let expected: f32 = field.glyph_run[2]
             .buffer
             .glyph_positions()
@@ -350,11 +371,14 @@ mod tests {
     #[test]
     fn whitespace_breaks_work_across_style_changes_and_preserve_links() {
         let field = shaped_field(vec![paragraph(vec![
-            TextType::Text("one ".into()),
-            TextType::Bold("two".into()),
-            TextType::Link {
-                label: " three".into(),
-                href: "https://example.com".into(),
+            text("one "),
+            span("two", Font::Bold),
+            Span {
+                text: " three".into(),
+                style: Style {
+                    link: Some("https://example.com".into()),
+                    ..text("").style
+                },
             },
         ])]);
         let all = wrap_lines(&field, 1000.0);
@@ -364,17 +388,19 @@ mod tests {
             lines.iter().map(line_text).collect::<Vec<_>>(),
             ["one two", "three"]
         );
-        assert!(matches!(&lines[0].lines[1].content, TextType::Bold(s) if s == "two"));
-        assert!(matches!(&lines[1].lines[0].content,
-            TextType::Link { label, href } if label == "three" && href == "https://example.com"));
+        let two = &lines[0].lines[1].content;
+        assert_eq!((two.text.as_str(), &two.style.font), ("two", &Font::Bold));
+        let three = &lines[1].lines[0].content;
+        assert_eq!(three.text, "three");
+        assert_eq!(three.style.link.as_deref(), Some("https://example.com"));
         assert!(lines.iter().all(|line| line_width(line) <= width + 0.001));
     }
 
     #[test]
     fn long_unicode_words_keep_clusters_and_glyph_text_ranges_intact() {
         let source = "éofficee\u{301}officeé";
-        let field = shaped_field(vec![paragraph(vec![TextType::Text(source.into())])]);
-        let font_size = font_size(&field.size);
+        let field = shaped_field(vec![paragraph(vec![text(source)])]);
+        let font_size = font_size(&SIZE);
         let clusters = run_clusters(0, source, &field.glyph_run[0], font_size);
         let width = clusters
             .iter()
@@ -401,7 +427,7 @@ mod tests {
 
     #[test]
     fn empty_lines_newlines_and_zero_width_make_progress() {
-        let field = shaped_field(vec![paragraph(vec![TextType::Text("a\n\nb\n".into())])]);
+        let field = shaped_field(vec![paragraph(vec![text("a\n\nb\n")])]);
         let lines = wrap_lines(&field, 1000.0);
         assert_eq!(
             lines.iter().map(line_text).collect::<Vec<_>>(),
@@ -415,8 +441,8 @@ mod tests {
 
     #[test]
     fn bullets_keep_their_indent_on_continuation_lines() {
-        let mut item = paragraph(vec![TextType::Text("one two three four".into())]);
-        item.style = TextStyle::BulletList;
+        let mut item = paragraph(vec![text("one two three four")]);
+        item.bulleted = true;
         let field = shaped_field(vec![item]);
         let lines = wrap_lines(&field, 35.0);
         assert!(lines.len() > 1);
@@ -434,8 +460,8 @@ mod tests {
     #[test]
     fn split_fields_are_shaped_and_wrapped() {
         let mut rows = vec![ContentRow::Split {
-            left: shaped_field(vec![paragraph(vec![TextType::Text("left side".into())])]),
-            right: shaped_field(vec![paragraph(vec![TextType::Italic("right side".into())])]),
+            left: shaped_field(vec![paragraph(vec![text("left side")])]),
+            right: shaped_field(vec![paragraph(vec![span("right side", Font::Italic)])]),
         }];
         inscribe::inscribe(&mut rows).unwrap();
         let ContentRow::Split { left, right } = &rows[0] else {
@@ -451,7 +477,7 @@ mod tests {
 
     #[test]
     fn crlf_is_a_single_line_break() {
-        let field = shaped_field(vec![paragraph(vec![TextType::Text("a\r\nb".into())])]);
+        let field = shaped_field(vec![paragraph(vec![text("a\r\nb")])]);
         let lines = wrap_lines(&field, 1000.0);
         assert_eq!(lines.iter().map(line_text).collect::<Vec<_>>(), ["a", "b"]);
     }

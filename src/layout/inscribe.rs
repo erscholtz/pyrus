@@ -6,16 +6,8 @@ use harfrust::ShaperFont;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::Severity;
 use crate::diagnostic::SourceLocation;
-use crate::hir::hir_types::TextType;
+use crate::hir::hir_types::Font;
 use crate::layout::allocate::ContentRow;
-
-#[derive(Debug, Clone, Copy)]
-pub enum Font {
-    Serif,
-    Bold,
-    Italic,
-    Nerd,
-}
 
 #[derive(Debug)]
 pub struct GlyphRun {
@@ -53,19 +45,12 @@ pub fn inscribe(rows: &mut Vec<ContentRow>) -> Result<(), Diagnostic> {
         };
         for field in fields {
             let mut buffers = Vec::new();
-            for op in &field.content {
-                for text_ty in &op.content {
-                    let (text, font) = match text_ty {
-                        TextType::Text(text) => (text, Font::Serif),
-                        TextType::Bold(text) => (text, Font::Bold),
-                        TextType::Italic(text) => (text, Font::Italic),
-                        TextType::Nerd(text) => (text, Font::Nerd),
-                        TextType::Link { label, .. } => (label, Font::Serif),
-                    };
+            for paragraph in &field.content {
+                for span in &paragraph.spans {
                     let mut buffer = Buffer::new();
-                    buffer.push_str(text);
+                    buffer.push_str(&span.text);
                     buffer.guess_segment_properties();
-                    let shaping_font = match font {
+                    let shaping_font = match span.style.font {
                         Font::Serif => &serif_shaping_font,
                         Font::Bold => &bold_shaping_font,
                         Font::Italic => &italic_shaping_font,

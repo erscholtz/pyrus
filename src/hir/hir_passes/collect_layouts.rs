@@ -28,6 +28,6 @@ pub fn convert_layout(alignment: &LayoutAlignment) -> Align {
     match alignment {
         LayoutAlignment::Left => Align::Left,
         LayoutAlignment::Right => Align::Right,
-        LayoutAlignment::Centre => Align::Center,
+        LayoutAlignment::Centre => Align::Centre,
     }
 }

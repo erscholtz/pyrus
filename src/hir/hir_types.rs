@@ -101,7 +101,7 @@ pub struct Cell {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Align {
     Left,
-    Center,
+    Centre,
     Right,
 }
 

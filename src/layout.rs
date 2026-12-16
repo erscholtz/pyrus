@@ -9,11 +9,14 @@ use krilla::text::KrillaGlyph;
 use crate::diagnostic::Diagnostic;
 use crate::hir::hir_types::DocOrientation;
 use crate::hir::hir_types::DocType;
-use crate::hir::hir_types::HIR;
+use crate::hir::hir_types::Hir;
+use crate::hir::hir_types::Invoke;
+use crate::hir::hir_types::Row;
 use crate::hir::hir_types::Sizing;
-use crate::hir::hir_types::TextType;
+use crate::hir::hir_types::Span;
 use crate::layout::allocate::Alignment;
 use crate::layout::allocate::ContentRow;
+pub use crate::layout::allocate::RowOrigin;
 use crate::layout::wrap::field_width;
 pub use crate::layout::wrap::text_content;
 use crate::layout::wrap::wrap_lines;
@@ -52,6 +55,39 @@ pub fn line_height(size: &Sizing) -> f32 {
 pub struct Page {
     pub config: PageConfig,
     pub content: Vec<Block>,
+    /// The logical role of each invoke, indexed like `Hir::invokes`.
+    pub roles: Vec<InvokeRole>,
+}
+
+/// What an invoke means in the document's logical structure. Drives PDF
+/// tagging (heading levels) and the outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvokeRole {
+    /// The document title block: its first row is the `H1`.
+    Title,
+    /// A section heading: its first row is an `H2`, and later invokes belong
+    /// to this section until the next one.
+    Section,
+    /// An entry within a section (a job, a project): its first row's first
+    /// cell is an `H3`.
+    Entry,
+    /// Plain content with no heading.
+    Body,
+}
+
+/// Decide the logical role of an invoke from its shape.
+fn classify(index: usize, invoke: &Invoke) -> InvokeRole {
+    let has_rule = invoke.rows.iter().any(|row| *row == Row::Rule);
+    let first_is_split = matches!(invoke.rows.first(), Some(Row::Cells(cells)) if cells.len() == 2);
+    if index == 0 {
+        InvokeRole::Title
+    } else if has_rule {
+        InvokeRole::Section
+    } else if first_is_split {
+        InvokeRole::Entry
+    } else {
+        InvokeRole::Body
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -101,7 +137,7 @@ pub struct Paragraph {
 
 #[derive(Debug, Clone)]
 pub struct Line {
-    pub content: TextType,
+    pub content: Span,
     pub glyphs: Vec<KrillaGlyph>,
     pub width: f32,
     pub height: f32,
@@ -123,6 +159,10 @@ pub enum WrappedRow {
 #[derive(Debug, Clone)]
 pub struct Block {
     pub content: BlockContentType,
+    /// The invoke row this block was laid out from.
+    pub origin: Option<RowOrigin>,
+    /// Which cell of that row: 0 for a single or left cell, 1 for a right cell.
+    pub cell: usize,
     pub coord: (f32, f32),
     pub width: f32,
     pub height: f32,
@@ -155,7 +195,7 @@ pub fn calculate_grid(
     }
 }
 
-pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
+pub fn layout(hir: &Hir) -> Result<Page, Diagnostic> {
     let page_type = match hir.config.doc_type {
         DocType::A4 => PageType::A4,
         DocType::Letter => PageType::Letter,
@@ -177,9 +217,15 @@ pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
             page_type: page_type,
         },
         content: Vec::new(),
+        roles: hir
+            .invokes
+            .iter()
+            .enumerate()
+            .map(|(index, invoke)| classify(index, invoke))
+            .collect(),
     };
 
-    let mut rows = allocate::allocate(&hir.invokes, &hir.layout)?;
+    let (mut rows, origins) = allocate::allocate(&hir.invokes)?;
 
     inscribe::inscribe(&mut rows)?;
 
@@ -232,6 +278,8 @@ pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
                 let total_height = content.iter().map(|h| h.height).sum();
                 text_boxes.push(Block {
                     content: BlockContentType::Text(content.clone()),
+                    origin: origins[i],
+                    cell: 0,
                     coord: (0.0, len),
                     width: split_line[i],
                     height: total_height,
@@ -242,6 +290,8 @@ pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
                 let l_total_height = left.iter().map(|h| h.height).sum();
                 text_boxes.push(Block {
                     content: BlockContentType::Text(left.clone()),
+                    origin: origins[i],
+                    cell: 0,
                     coord: (0.0, len),
                     width: split_line[i],
                     height: l_total_height,
@@ -250,6 +300,8 @@ pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
                 let right_width = available_width - split_line[i];
                 text_boxes.push(Block {
                     content: BlockContentType::Text(right.clone()),
+                    origin: origins[i],
+                    cell: 1,
                     coord: (split_line[i], len),
                     width: right_width,
                     height: r_total_height,
@@ -259,6 +311,8 @@ pub fn layout(hir: &HIR) -> Result<Page, Diagnostic> {
             WrappedRow::Seperator => {
                 text_boxes.push(Block {
                     content: BlockContentType::Seperator(split_line[i]),
+                    origin: origins[i],
+                    cell: 0,
                     coord: (0.0, len),
                     width: split_line[i],
                     height: 0.5,
