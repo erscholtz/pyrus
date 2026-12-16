@@ -317,7 +317,9 @@ impl Renderer {
                     .lines
                     .iter()
                     .map(|line| text_content(&line.content))
-                    .collect();
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string();
                 match row.size {
                     Sizing::Xl if title.is_none() => title = Some(text),
                     Sizing::Lg if subtitle.is_none() => subtitle = Some(text),

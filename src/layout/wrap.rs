@@ -88,6 +88,7 @@ fn wrapped_fragment(
     text: &Span,
     run: &inscribe::GlyphRun,
     range: Range<usize>,
+    visible_end: usize,
     font_size: f32,
 ) -> Line {
     let mut boundaries: Vec<_> = run
@@ -120,7 +121,13 @@ fn wrapped_fragment(
             )
         })
         .collect();
-    let width = glyphs.iter().map(|glyph| glyph.x_advance * font_size).sum();
+    // Glyphs past `visible_end` are a soft-wrap separator: they stay in the
+    // text stream for extraction but take no room in the line.
+    let width = glyphs
+        .iter()
+        .filter(|glyph| glyph.text_range.start + range.start < visible_end)
+        .map(|glyph| glyph.x_advance * font_size)
+        .sum();
     Line {
         content: slice_text(text, range),
         glyphs,
@@ -198,19 +205,28 @@ pub fn wrap_lines(field: &AllocatedField, split: f32) -> Vec<Paragraph> {
             while visible_end > start && clusters[visible_end - 1].whitespace {
                 visible_end -= 1;
             }
+            // On a soft wrap, keep the whitespace the line broke at so text
+            // extraction sees `word next`, not `wordnext`. It is emitted with
+            // zero width, so alignment still uses the visible text only.
+            let soft_wrap = !newline && end < clusters.len() && visible_end < cut;
+            let emit_end = if soft_wrap { cut } else { visible_end };
             let mut row = Vec::new();
             let mut index = start;
-            while index < visible_end {
+            while index < emit_end {
                 let first = &clusters[index];
                 let mut end_index = index + 1;
-                while end_index < visible_end && clusters[end_index].run == first.run {
+                while end_index < emit_end && clusters[end_index].run == first.run {
                     end_index += 1;
                 }
+                let visible = (index..end_index.min(visible_end))
+                    .last()
+                    .map_or(first.range.start, |last| clusters[last].range.end);
                 let (text, run) = paragraph_runs[first.run];
                 row.push(wrapped_fragment(
                     text,
                     &run,
                     first.range.start..clusters[end_index - 1].range.end,
+                    visible,
                     font_size,
                 ));
                 index = end_index;
@@ -386,7 +402,7 @@ mod tests {
         let lines = wrap_lines(&field, width);
         assert_eq!(
             lines.iter().map(line_text).collect::<Vec<_>>(),
-            ["one two", "three"]
+            ["one two ", "three"]
         );
         let two = &lines[0].lines[1].content;
         assert_eq!((two.text.as_str(), &two.style.font), ("two", &Font::Bold));
@@ -472,6 +488,23 @@ mod tests {
             let lines = wrap_lines(field, 25.0);
             assert!(lines.len() > 1);
             assert!(lines.iter().all(|line| line_width(line) <= 25.001));
+        }
+    }
+
+    #[test]
+    fn soft_wraps_keep_the_separator_for_text_extraction() {
+        let source = "one two three four";
+        let field = shaped_field(vec![paragraph(vec![text(source)])]);
+        let lines = wrap_lines(&field, 35.0);
+        assert!(lines.len() > 1);
+        // Joining the drawn text reproduces the source, so a scraper reading
+        // the content stream never fuses the words around a wrap.
+        assert_eq!(lines.iter().map(line_text).collect::<String>(), source);
+        for line in &lines[..lines.len() - 1] {
+            assert!(line_text(line).ends_with(' '));
+            let trimmed = shaped_field(vec![paragraph(vec![text(line_text(line).trim_end())])]);
+            let expected = line_width(&wrap_lines(&trimmed, 1000.0)[0]);
+            assert!((line_width(line) - expected).abs() < 0.001);
         }
     }
 
